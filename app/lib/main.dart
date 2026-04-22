@@ -16,8 +16,9 @@ const bool _kWebSemanticsDebug = bool.fromEnvironment(
   defaultValue: false,
 );
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppConstants.loadRuntimeEndpoints();
 
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,

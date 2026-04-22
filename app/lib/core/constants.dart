@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 class AppConstants {
   AppConstants._();
@@ -57,6 +60,36 @@ class AppConstants {
   static const String _aiOriginOverride =
       String.fromEnvironment('STARPATH_AI_ORIGIN', defaultValue: '');
 
+  /// Xcode Run 等未带 `--dart-define` 时，从随包 JSON 读取（优先级低于编译期 define）。
+  /// 编辑 `assets/config/runtime_endpoints.json`；联调本机后端时请改回 localhost 或清空后改用 `.env` + 脚本启动。
+  static String? _runtimeApiOrigin;
+  static String? _runtimeAiOrigin;
+
+  static Future<void> loadRuntimeEndpoints() async {
+    try {
+      final raw = await rootBundle
+          .loadString('assets/config/runtime_endpoints.json');
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final api = (map['apiOrigin'] as String?)?.trim() ?? '';
+      final ai = (map['aiOrigin'] as String?)?.trim() ?? '';
+      _runtimeApiOrigin = api.isEmpty ? null : api;
+      _runtimeAiOrigin = ai.isEmpty ? null : ai;
+    } catch (e, st) {
+      _runtimeApiOrigin = null;
+      _runtimeAiOrigin = null;
+      if (kDebugMode) {
+        debugPrint('[AppConstants] runtime_endpoints.json 未加载: $e\n$st');
+      }
+    }
+  }
+
+  /// 编译期 `STARPATH_API_ORIGIN` 优先，否则用随包 JSON。
+  static String? get _effectiveApiOrigin {
+    final o = _trimOrigin(_apiOriginOverride);
+    if (o != null) return o;
+    return _trimOrigin(_runtimeApiOrigin ?? '');
+  }
+
   static String? _trimOrigin(String raw) {
     final t = raw.trim();
     if (t.isEmpty) return null;
@@ -85,32 +118,46 @@ class AppConstants {
   }
 
   static String get apiBaseUrl {
-    final o = _trimOrigin(_apiOriginOverride);
+    final o = _effectiveApiOrigin;
     if (o != null) return '$o/api/v1';
     return 'http://$_host:3000/api/v1';
   }
 
+  /// 与 [apiBaseUrl] 同源主机、端口 8000（仅当未单独配置 AI 穿透地址时）。
+  static String? _aiOriginDerivedFromApi(String apiOrigin) {
+    final u = Uri.tryParse(apiOrigin);
+    if (u == null || u.host.isEmpty) return null;
+    return u.replace(port: 8000).toString();
+  }
+
   static String get aiServiceUrl {
-    final ai = _trimOrigin(_aiOriginOverride);
-    if (ai != null) return ai;
+    final dartAi = _trimOrigin(_aiOriginOverride);
+    if (dartAi != null) return dartAi;
+    final jsonAi = _trimOrigin(_runtimeAiOrigin ?? '');
+    if (jsonAi != null) return jsonAi;
+    final apiO = _effectiveApiOrigin;
+    if (apiO != null) {
+      final derived = _aiOriginDerivedFromApi(apiO);
+      if (derived != null) return derived;
+    }
     return 'http://$_host:8000';
   }
 
   static String get wsUrl {
-    final o = _trimOrigin(_apiOriginOverride);
+    final o = _effectiveApiOrigin;
     if (o != null) return _originToWebSocketBase(o);
     return 'ws://$_host:3000';
   }
 
   static String get wsBaseUrl {
-    final o = _trimOrigin(_apiOriginOverride);
+    final o = _effectiveApiOrigin;
     if (o != null) return o;
     return 'http://$_host:3000';
   }
 
   /// ngrok 免费域名会在部分请求上套浏览器验证页，需加此头跳过（Dio / Socket 握手）。
   static bool get usesNgrokForApi {
-    final o = _trimOrigin(_apiOriginOverride);
+    final o = _effectiveApiOrigin;
     return o != null && o.toLowerCase().contains('ngrok');
   }
 }

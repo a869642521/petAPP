@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// ─── Celestial Dreamscape · Design System ────────────────────────────────────
 /// DESIGN.md Spec: "The Celestial Dreamscape"
@@ -239,6 +238,25 @@ abstract final class StarpathJuicyIcons {
 class StarpathTheme {
   StarpathTheme._();
 
+  /// 与 `pubspec.yaml` 中 `fonts:` 注册的 family 一致（可变字体，支持 w400–w800）
+  static const String _plusJakartaFamily = 'Plus Jakarta Sans';
+
+  static TextStyle _plusJakarta({
+    required double fontSize,
+    FontWeight fontWeight = FontWeight.w400,
+    double? letterSpacing,
+    Color? color,
+    double? height,
+  }) =>
+      TextStyle(
+        fontFamily: _plusJakartaFamily,
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        letterSpacing: letterSpacing,
+        color: color,
+        height: height,
+      );
+
   /// Plus Jakarta 等西文字体不含彩色 Emoji；iOS 上未设置 fallback 时常显示为空白。
   static List<String> get emojiFontFallback {
     switch (defaultTargetPlatform) {
@@ -267,7 +285,7 @@ class StarpathTheme {
 
   static ThemeData get darkTheme {
     TextStyle _h(double size, FontWeight weight) => _plusJakartaWithEmoji(
-          GoogleFonts.plusJakartaSans(
+          _plusJakarta(
             fontSize: size,
             fontWeight: weight,
             letterSpacing: -0.02 * size,
@@ -278,7 +296,7 @@ class StarpathTheme {
 
     TextStyle _b(double size, FontWeight weight, Color color) =>
         _plusJakartaWithEmoji(
-          GoogleFonts.plusJakartaSans(
+          _plusJakarta(
             fontSize: size,
             fontWeight: weight,
             color: color,
@@ -318,7 +336,7 @@ class StarpathTheme {
         centerTitle: true,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: _plusJakartaWithEmoji(
-          GoogleFonts.plusJakartaSans(
+          _plusJakarta(
             color: StarpathColors.onSurface,
             fontSize: 17,
             fontWeight: FontWeight.w600,
@@ -363,15 +381,14 @@ class StarpathTheme {
               const BorderSide(color: StarpathColors.error, width: 2),
         ),
         hintStyle: _plusJakartaWithEmoji(
-          GoogleFonts.plusJakartaSans(
+          _plusJakarta(
             color: StarpathColors.onSurfaceVariant.withValues(alpha: 0.5),
             fontSize: 15,
           ),
         ),
         prefixIconColor: StarpathColors.onSurfaceVariant,
         errorStyle: _plusJakartaWithEmoji(
-          GoogleFonts.plusJakartaSans(
-              color: StarpathColors.error, fontSize: 12),
+          _plusJakarta(color: StarpathColors.error, fontSize: 12),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -396,7 +413,7 @@ class StarpathTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return _plusJakartaWithEmoji(
-              GoogleFonts.plusJakartaSans(
+              _plusJakarta(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: StarpathColors.primary,
@@ -404,7 +421,7 @@ class StarpathTheme {
             );
           }
           return _plusJakartaWithEmoji(
-            GoogleFonts.plusJakartaSans(
+            _plusJakarta(
               fontSize: 11,
               color: StarpathColors.onSurfaceVariant,
             ),

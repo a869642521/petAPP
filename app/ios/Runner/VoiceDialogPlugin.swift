@@ -1,6 +1,7 @@
 import Flutter
 import Foundation
 import AVFoundation
+import Network
 
 #if canImport(SpeechEngineToB)
 import SpeechEngineToB
@@ -28,6 +29,8 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private var eventSink: FlutterEventSink?
     private var engine: SpeechEngine?
     private var engineStarted = false
+    /// 针对 err_code=50 /「Network is down」等瞬时无网，允许在 ENGINE_ERROR 后自动重发 StartEngine 的次数
+    private var engineNetworkRetries = 0
 
     /// 对齐 Android：StartEngine payload 里要带的模型 / 音色
     private var dialogModel: String = "1.2.1.1"
@@ -98,8 +101,54 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                 return
             }
             DispatchQueue.main.async {
-                self.initAndStart(appId: appId, appToken: appToken, resourceId: resourceId,
-                                  enableAec: enableAec, result: result)
+                // 冷启动或刚切网络时，系统可能尚未标记 path satisfied，立刻连 wss 会得到 NSPOSIXErrorDomain 5「Network is down」
+                self.waitForNetworkReady(timeoutSeconds: 12) { ready in
+                    if !ready {
+                        result(FlutterError(
+                            code: "NETWORK_DOWN",
+                            message: "当前无网络或未就绪，无法连接豆包语音。请打开 Wi‑Fi 或蜂窝数据后重试。",
+                            details: nil
+                        ))
+                        return
+                    }
+                    self.initAndStart(appId: appId, appToken: appToken, resourceId: resourceId,
+                                      enableAec: enableAec, result: result)
+                }
+            }
+        }
+    }
+
+    /// 等待系统网络可用（`NWPathMonitor`），避免 SpeechEngine 立刻建连时报 err_code 50
+    private func waitForNetworkReady(timeoutSeconds: TimeInterval,
+                                      completion: @escaping (Bool) -> Void) {
+        let monitor = NWPathMonitor()
+        let q = DispatchQueue(label: "com.starpath.voice.network")
+        var finished = false
+        let lock = NSLock()
+        let finish: (Bool) -> Void = { ok in
+            lock.lock()
+            defer { lock.unlock() }
+            guard !finished else { return }
+            finished = true
+            monitor.cancel()
+            DispatchQueue.main.async { completion(ok) }
+        }
+
+        monitor.pathUpdateHandler = { path in
+            if path.status == .satisfied {
+                // 略微延迟，给蜂窝/Wi‑Fi 栈一点稳定时间
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    finish(true)
+                }
+            }
+        }
+        monitor.start(queue: q)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) {
+            if monitor.currentPath.status == .satisfied {
+                finish(true)
+            } else {
+                finish(false)
             }
         }
     }
@@ -121,6 +170,7 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     /// 初始化引擎并用官方推荐的 `SyncStopEngine` + `StartEngine(payload)` 启动
     private func initAndStart(appId: String, appToken: String, resourceId: String,
                               enableAec: Bool, result: @escaping FlutterResult) {
+        engineNetworkRetries = 0
         NSLog("[VoiceDialog] initEngine appId=\(appId.prefix(4))*** resourceId=\(resourceId) aec=\(enableAec) model=\(dialogModel) speaker=\(ttsSpeaker)")
 
         // 已有残留引擎先清掉（避免反复进入聊天页叠加）
@@ -189,6 +239,30 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         result(true)
     }
 
+    /// ENGINE_ERROR 且为瞬时断网类错误时，在不销毁引擎的前提下重发 SyncStop + StartEngine
+    private func retryStartEngineAfterTransientNetworkError() {
+        guard engine != nil else { return }
+        NSLog("[VoiceDialog] retry StartEngine after transient network error (attempt \(engineNetworkRetries))")
+        _ = engine?.send(SEDirectiveSyncStopEngine)
+        let payload = buildStartEnginePayload()
+        let startRet = engine?.send(SEDirectiveStartEngine, data: payload) ?? SENoError
+        if startRet != SENoError {
+            pushEvent([
+                "type": "error",
+                "error": "豆包语音重连失败（send StartEngine 返回 \(startRet.rawValue)），请检查网络后重试。"
+            ])
+        }
+    }
+
+    private func isTransientNetworkEngineError(_ raw: String) -> Bool {
+        let s = raw.lowercased()
+        if s.contains("network is down") { return true }
+        if s.contains("err_code\":50") || s.contains("err_code\": 50") { return true }
+        if s.contains("\"err_code\":50") { return true }
+        if s.contains("nsposixerrordomain") && s.contains("code=5") { return true }
+        return false
+    }
+
     /// StartEngine payload（与 Android buildStartEnginePayload 完全一致）
     /// - dialog.bot_name：人设名，默认豆包
     /// - dialog.extra.model：模型版本（O2.0 → 1.2.1.1，SC2.0 → 2.2.0.0）
@@ -219,6 +293,7 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         engine?.destroy()
         engine = nil
         engineStarted = false
+        engineNetworkRetries = 0
         aiSpeakingEmitted = false
         pushEvent(["type": "disconnected"])
         result(nil)
@@ -288,6 +363,7 @@ extension VoiceDialogPlugin: SpeechEngineDelegate {
         case SEEngineStart:
             NSLog("[VoiceDialog] ENGINE_START")
             engineStarted = true
+            engineNetworkRetries = 0
             aiSpeakingEmitted = false
             pushEvent(["type": "connected"])
 
@@ -302,7 +378,18 @@ extension VoiceDialogPlugin: SpeechEngineDelegate {
                 ?? (json["message"] as? String)
                 ?? "Unknown engine error"
             NSLog("[VoiceDialog] ENGINE_ERROR: \(err)")
-            pushEvent(["type": "error", "error": err])
+            if isTransientNetworkEngineError(err), engineNetworkRetries < 1 {
+                engineNetworkRetries += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                    self?.retryStartEngineAfterTransientNetworkError()
+                }
+                return
+            }
+            engineNetworkRetries = 0
+            let hint = isTransientNetworkEngineError(err)
+                ? "\(err)\n\n提示：多为设备尚未连上互联网或网络刚切换，请确认 Wi‑Fi/蜂窝可用后重试。"
+                : err
+            pushEvent(["type": "error", "error": hint])
 
         // ── ASR ───────────────────────────────────────────────────────────
         case SEEventASRInfo:
