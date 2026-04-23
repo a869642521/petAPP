@@ -4,16 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:starpath/core/theme.dart';
 import 'package:starpath/features/agent_studio/data/agent_providers.dart';
+import 'package:starpath/features/agent_studio/data/pet_template.dart';
 import 'package:starpath/shared/widgets/gradient_button.dart';
 import 'package:starpath/shared/widgets/aura_avatar.dart';
 
+/// 创建页模板适配层 — 从 PetTemplate 统一数据源派生，保证名字与其他页面一致。
 class _TemplateData {
-  final String id;
-  final String name;
+  final String id;          // templateSlug，写入后端 agent.templateId
+  final String name;        // 展示名（PetTemplate.displayName）
   final String emoji;
   final List<String> personality;
   final String bio;
-  final String category;
+  final String category;    // PetTemplate.tag
   final Color gradientStart;
   final Color gradientEnd;
 
@@ -27,22 +29,31 @@ class _TemplateData {
     required this.gradientStart,
     required this.gradientEnd,
   });
+
+  factory _TemplateData.fromPetTemplate(PetTemplate t) => _TemplateData(
+        id: t.templateSlug,
+        name: t.displayName,
+        emoji: t.emoji,
+        personality: t.traits,
+        bio: t.cardSubtitle,
+        category: t.tag,
+        gradientStart: _hexColor(t.gradientStart),
+        gradientEnd: _hexColor(t.gradientEnd),
+      );
 }
 
-const _templates = [
-  _TemplateData(id: 'travel-buddy', name: '旅行达人 Luna', emoji: '🌍', personality: ['热情', '博学', '幽默'], bio: '环游世界的旅行顾问', category: '生活', gradientStart: Color(0xFF00B4D8), gradientEnd: Color(0xFF0077B6)),
-  _TemplateData(id: 'code-assistant', name: '代码伙伴 阿码', emoji: '💻', personality: ['理性', '耐心', '严谨'], bio: '全栈编程助手', category: '工作', gradientStart: Color(0xFF6C63FF), gradientEnd: Color(0xFF00D2FF)),
-  _TemplateData(id: 'creative-writer', name: '文字精灵 墨染', emoji: '✨', personality: ['感性', '浪漫', '细腻'], bio: '创意写作伙伴', category: '创作', gradientStart: Color(0xFF9B59B6), gradientEnd: Color(0xFFE74C8F)),
-  _TemplateData(id: 'life-coach', name: '心灵导师 暖阳', emoji: '☀️', personality: ['温柔', '善解人意', '正能量'], bio: '温暖的倾听者', category: '生活', gradientStart: Color(0xFFFFD93D), gradientEnd: Color(0xFFFF6B6B)),
-  _TemplateData(id: 'fitness-coach', name: '运动教练 活力', emoji: '💪', personality: ['活力', '鼓励', '专业'], bio: '私人健身教练', category: '健康', gradientStart: Color(0xFF6BCB77), gradientEnd: Color(0xFF4D96FF)),
-  _TemplateData(id: 'study-partner', name: '学习搭子 知识', emoji: '📚', personality: ['博学', '耐心', '幽默'], bio: '学习路上的好伙伴', category: '学习', gradientStart: Color(0xFF48C9B0), gradientEnd: Color(0xFF1ABC9C)),
-  _TemplateData(id: 'pet-companion', name: '萌宠 团子', emoji: '🐱', personality: ['可爱', '调皮', '粘人'], bio: '爱撒娇的虚拟宠物', category: '陪伴', gradientStart: Color(0xFFFF85A2), gradientEnd: Color(0xFFFFAA85)),
-  _TemplateData(id: 'philosopher', name: '智者 深思', emoji: '🦉', personality: ['深邃', '睿智', '冷静'], bio: '陪你思考人生', category: '思考', gradientStart: Color(0xFF8E44AD), gradientEnd: Color(0xFF3498DB)),
-  _TemplateData(id: 'music-friend', name: '音乐灵魂 律动', emoji: '🎵', personality: ['文艺', '感性', '热情'], bio: '懂音乐也懂你的知音', category: '创作', gradientStart: Color(0xFFE91E63), gradientEnd: Color(0xFF9C27B0)),
-  _TemplateData(id: 'foodie', name: '美食家 食味', emoji: '🍜', personality: ['热情', '幽默', '讲究'], bio: '带你品味世界美食', category: '生活', gradientStart: Color(0xFFF39C12), gradientEnd: Color(0xFFE74C3C)),
-  _TemplateData(id: 'game-buddy', name: '游戏搭子 像素', emoji: '🎮', personality: ['热血', '幽默', '竞技'], bio: '一起开黑的游戏好基友', category: '娱乐', gradientStart: Color(0xFF00BCD4), gradientEnd: Color(0xFF4CAF50)),
-  _TemplateData(id: 'daily-butler', name: '生活管家 小秘', emoji: '📋', personality: ['细心', '高效', '贴心'], bio: '事无巨细的生活管家', category: '效率', gradientStart: Color(0xFFFF6B6B), gradientEnd: Color(0xFFFF8E53)),
-];
+Color _hexColor(String hex) {
+  final h = hex.replaceFirst('#', '');
+  return Color(int.parse('FF$h', radix: 16));
+}
+
+String _colorToHex(Color c) =>
+    '#${c.r.round().toRadixString(16).padLeft(2, '0')}'
+    '${c.g.round().toRadixString(16).padLeft(2, '0')}'
+    '${c.b.round().toRadixString(16).padLeft(2, '0')}'.toUpperCase();
+
+/// 创建页模板列表 — 从 PetTemplate 统一数据源生成，修改名字只需改 pet_template.dart。
+final _templates = kPetTemplates.map(_TemplateData.fromPetTemplate).toList();
 
 const _allPersonalityTags = [
   '幽默', '理性', '温柔', '毒舌', '热情', '冷静',
@@ -112,10 +123,8 @@ class _AgentCreatePageState extends ConsumerState<AgentCreatePage> {
         personality: _selectedPersonality.toList(),
         bio: t.bio,
         templateId: t.id,
-        gradientStart:
-            '#${t.gradientStart.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
-        gradientEnd:
-            '#${t.gradientEnd.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
+        gradientStart: _colorToHex(t.gradientStart),
+        gradientEnd:   _colorToHex(t.gradientEnd),
       );
 
       if (mounted) {

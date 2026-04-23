@@ -12,10 +12,10 @@ GREEN := \033[0;32m
 CYAN  := \033[0;36m
 RESET := \033[0m
 
-.PHONY: help dev dev-macos backend \
+.PHONY: help dev dev-macos dev-web backend \
         android android-emu android-phone \
         ios ios-device simulator \
-        macos phone-setup stop logs logs-nest logs-ai \
+        macos web phone-setup stop logs logs-nest logs-ai \
         db-reset db-seed clean flutter-get check
 
 help: ## 显示此帮助
@@ -35,6 +35,8 @@ dev: backend android ## 后端 + Flutter Android（真机优先）
 dev-emu: backend android-emu ## 后端 + Flutter Android 模拟器
 
 dev-macos: backend macos ## 后端 + Flutter macOS 桌面版
+
+dev-web: backend web ## 后端 + Flutter Web（Chrome，纯 UI 调试最快）
 
 # ════════════════════════════════════════════════════════════════
 #  后端
@@ -77,6 +79,13 @@ simulator: ## 打开 iOS Simulator
 macos: ## Flutter macOS 桌面版
 	@echo "$(GREEN)▶ Flutter macOS...$(RESET)"
 	@cd $(APP) && flutter pub get && flutter run -d macos
+
+web: ## Flutter Web（Chrome）— 纯 UI 调试，豆包 SDK 不生效但 UI/REST/WS 都好
+	@echo "$(GREEN)▶ Flutter Web（Chrome）...$(RESET)"
+	@cd $(APP) && flutter pub get && \
+	  DEFINES=""; \
+	  [ -f dart-env.json ] && DEFINES="--dart-define-from-file=dart-env.json"; \
+	  flutter run -d chrome --web-port=5858 $$DEFINES
 
 phone-setup: ## 提示：真机体验前的配置步骤
 	@echo "$(CYAN)真机连本机后端：$(RESET)"

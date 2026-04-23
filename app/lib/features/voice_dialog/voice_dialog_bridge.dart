@@ -73,6 +73,18 @@ class VoiceDialogConfig {
   /// AEC 回声消除：真机扬声器场景开启，戴耳机或模拟器关闭
   final bool enableAec;
 
+  /// 机器人自称名（payload.dialog.bot_name）。空串时原生侧仍用"豆包"，
+  /// 但推荐始终从 agent 人设传入，避免 AI 自称豆包。
+  final String botName;
+
+  /// 系统人设 prompt（payload.dialog.system_role）。控制身份、性格、说话风格。
+  /// 建议长度 ≤ 500 字，过长会显著拖慢首响。
+  final String systemRole;
+
+  /// 会话 ID（payload.dialog.dialog_id）。相同 id 在 30 天内服务端自动续聊，
+  /// 建议用 `agent-${agent.id}`，不同宠物互不串号。
+  final String dialogId;
+
   const VoiceDialogConfig({
     this.appId = '',
     this.appKey = '',
@@ -81,6 +93,9 @@ class VoiceDialogConfig {
     this.dialogModel = '1.2.1.1',
     this.ttsSpeaker = 'zh_female_vv_jupiter_bigtts',
     this.enableAec = false,
+    this.botName = '',
+    this.systemRole = '',
+    this.dialogId = '',
   });
 }
 
@@ -124,6 +139,9 @@ class VoiceDialogBridge {
         'dialogModel': config.dialogModel,
         'ttsSpeaker':  config.ttsSpeaker,
         'enableAec':   config.enableAec,
+        'botName':     config.botName,
+        'systemRole':  config.systemRole,
+        'dialogId':    config.dialogId,
       });
       _started = result == true;
       return _started;

@@ -145,8 +145,11 @@ class VoiceDialogPlugin(
         val dialogModel = call.argument<String>("dialogModel") ?: "1.2.1.1"
         val ttsSpeaker  = call.argument<String>("ttsSpeaker")  ?: "zh_female_vv_jupiter_bigtts"
         val enableAec   = call.argument<Boolean>("enableAec")  ?: false
+        val botName     = call.argument<String>("botName")     ?: "豆包"
+        val systemRole  = call.argument<String>("systemRole")  ?: ""
+        val dialogId    = call.argument<String>("dialogId")    ?: ""
 
-        android.util.Log.i(TAG, "doStartDialog appId=$appId resourceId=$resourceId model=$dialogModel")
+        android.util.Log.i(TAG, "doStartDialog appId=$appId model=$dialogModel bot=$botName dialogId=$dialogId roleLen=${systemRole.length}")
 
         try {
             requestAudioFocus()
@@ -194,7 +197,13 @@ class VoiceDialogPlugin(
             // 按官方文档：先 SYNC_STOP，再 START_ENGINE（避免内部异步线程问题）
             engine!!.sendDirective(SpeechEngineDefines.DIRECTIVE_SYNC_STOP_ENGINE, "")
 
-            val startPayload = buildStartEnginePayload(dialogModel, ttsSpeaker)
+            val startPayload = buildStartEnginePayload(
+                model = dialogModel,
+                speaker = ttsSpeaker,
+                botName = botName.ifEmpty { "豆包" },
+                systemRole = systemRole,
+                dialogId = dialogId,
+            )
             android.util.Log.i(TAG, "START_ENGINE payload=$startPayload")
             val startRet = engine!!.sendDirective(SpeechEngineDefines.DIRECTIVE_START_ENGINE, startPayload)
             android.util.Log.i(TAG, "START_ENGINE returned $startRet")
@@ -262,8 +271,15 @@ class VoiceDialogPlugin(
             }
             SpeechEngineDefines.MESSAGE_TYPE_DIALOG_ASR_RESPONSE -> {
                 android.util.Log.i(TAG, "ASR_RESPONSE: $strData")
-                val text = parseAsrText(strData)
-                if (text.isNotEmpty()) pushEvent(mapOf("type" to "userFinalText", "text" to text))
+                val text = parseAsrText(strData).ifEmpty { parseJsonField(strData, "text") ?: "" }
+                if (text.isEmpty()) return@when
+                // 豆包部分版本把流式中间稿放在 ASR_RESPONSE，用 is_interim 标记（见 SKILL.md）
+                val interim = parseAsrInterimFlag(strData)
+                if (interim) {
+                    pushEvent(mapOf("type" to "userSpeaking", "text" to text))
+                } else {
+                    pushEvent(mapOf("type" to "userFinalText", "text" to text))
+                }
             }
             SpeechEngineDefines.MESSAGE_TYPE_DIALOG_ASR_ENDED -> {
                 android.util.Log.i(TAG, "ASR_ENDED")
@@ -316,12 +332,37 @@ class VoiceDialogPlugin(
 
     /**
      * START_ENGINE payload（官方文档示例）：
-     * - dialog.bot_name：人设名，默认豆包
+     * - dialog.bot_name：AI 自称名
+     * - dialog.system_role：系统人设 prompt（决定身份/性格）
+     * - dialog.dialog_id：会话 ID（跨次记忆，30 天内自动续聊）
      * - dialog.extra.model：模型版本（O2.0 → 1.2.1.1，SC2.0 → 2.2.0.0）
      * - asr.extra / tts.audio_config 不可为 null
+     *
+     * 用 org.json.JSONObject 构造可自动转义 systemRole 里的换行、引号等特殊字符。
      */
-    private fun buildStartEnginePayload(dialogModel: String, speaker: String): String =
-        """{"dialog":{"bot_name":"豆包","extra":{"model":"$dialogModel"}},"asr":{"extra":{}},"tts":{"audio_config":{},"speaker":"$speaker"}}"""
+    private fun buildStartEnginePayload(
+        model: String,
+        speaker: String,
+        botName: String,
+        systemRole: String,
+        dialogId: String,
+    ): String {
+        val dialog = org.json.JSONObject().apply {
+            put("bot_name", botName)
+            if (systemRole.isNotEmpty()) put("system_role", systemRole)
+            if (dialogId.isNotEmpty())   put("dialog_id", dialogId)
+            put("extra", org.json.JSONObject().put("model", model))
+        }
+        val asr = org.json.JSONObject().put("extra", org.json.JSONObject())
+        val tts = org.json.JSONObject()
+            .put("audio_config", org.json.JSONObject())
+            .put("speaker", speaker)
+        return org.json.JSONObject()
+            .put("dialog", dialog)
+            .put("asr", asr)
+            .put("tts", tts)
+            .toString()
+    }
 
     private fun requestAudioFocus() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -368,13 +409,61 @@ class VoiceDialogPlugin(
     private fun parseAsrText(json: String): String {
         return try {
             val obj = org.json.JSONObject(json)
+            val utter = obj.optJSONArray("utterances")
+            if (utter != null && utter.length() > 0) {
+                val sb = StringBuilder()
+                for (i in 0 until utter.length()) {
+                    val o = utter.optJSONObject(i) ?: continue
+                    val t = o.optString("text", "")
+                        .ifEmpty { o.optString("voice_text_str", "") }
+                    sb.append(t)
+                }
+                if (sb.isNotEmpty()) return sb.toString()
+            }
             val results = obj.optJSONArray("results")
             if (results != null && results.length() > 0) {
-                (0 until results.length()).joinToString("") { results.getJSONObject(it).optString("text", "") }
-            } else {
-                obj.optString("text", "")
+                return (0 until results.length()).joinToString("") { idx ->
+                    val o = results.optJSONObject(idx) ?: return@joinToString ""
+                    o.optString("text", "")
+                        .ifEmpty { o.optString("voice_text_str", "") }
+                }
             }
+            obj.optString("text", "")
+                .ifEmpty { obj.optString("content", "") }
         } catch (_: Exception) { "" }
+    }
+
+    /** JSON 里 is_interim / 等价字段是否为真（兼容 bool、1、\"true\"） */
+    private fun jsonFlagTrue(o: org.json.JSONObject, key: String): Boolean {
+        if (!o.has(key)) return false
+        return try {
+            when (val v = o.get(key)) {
+                is Boolean -> v
+                is Number -> v.toInt() != 0
+                is String -> v.equals("true", ignoreCase = true) || v == "1"
+                else -> false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** ASR_RESPONSE 里是否为流式中间稿（is_interim 或 definite=false） */
+    private fun parseAsrInterimFlag(json: String): Boolean {
+        return try {
+            val obj = org.json.JSONObject(json)
+            if (jsonFlagTrue(obj, "is_interim")) return true
+            if (obj.has("definite") && !jsonFlagTrue(obj, "definite")) return true
+            val results = obj.optJSONArray("results") ?: return false
+            for (i in 0 until results.length()) {
+                val r = results.optJSONObject(i) ?: continue
+                if (jsonFlagTrue(r, "is_interim")) return true
+                if (r.has("definite") && !jsonFlagTrue(r, "definite")) return true
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun parseJsonField(json: String, key: String): String? {

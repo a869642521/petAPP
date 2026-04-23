@@ -63,7 +63,7 @@ export class ChatService {
     return this.prisma.conversation.findMany({
       where: { userId },
       include: {
-        agent: { select: { id: true, name: true, emoji: true, gradientStart: true, gradientEnd: true } },
+        agent: { select: { id: true, name: true, emoji: true, gradientStart: true, gradientEnd: true, templateId: true } },
         messages: {
           orderBy: { createdAt: 'desc' },
           take: 1,

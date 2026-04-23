@@ -29,9 +29,12 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private var engine: SpeechEngine?
     private var engineStarted = false
 
-    /// 对齐 Android：StartEngine payload 里要带的模型 / 音色
+    /// 对齐 Android：StartEngine payload 里要带的模型 / 音色 / 人设
     private var dialogModel: String = "1.2.1.1"
     private var ttsSpeaker: String  = "zh_female_vv_jupiter_bigtts"
+    private var botName: String     = "豆包"
+    private var systemRole: String  = ""
+    private var dialogId: String    = ""
     /// 防止 aiSpeaking 重复下发（先 CHAT_RESPONSE delta 到 → 再 TTS_SENTENCE_START）
     private var aiSpeakingEmitted = false
 
@@ -85,6 +88,12 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         self.dialogModel = (args["dialogModel"] as? String) ?? "1.2.1.1"
         self.ttsSpeaker  = (args["ttsSpeaker"]  as? String) ?? "zh_female_vv_jupiter_bigtts"
         let enableAec    = (args["enableAec"]   as? Bool)   ?? false
+
+        // 人设参数（从 Flutter 侧 VoiceDialogConfig 传来）
+        let rawBotName   = (args["botName"]    as? String) ?? ""
+        self.botName     = rawBotName.isEmpty ? "豆包" : rawBotName
+        self.systemRole  = (args["systemRole"] as? String) ?? ""
+        self.dialogId    = (args["dialogId"]   as? String) ?? ""
 
         // 录放并用 + 外放 + 蓝牙耳机兼容
         configureAudioSession()
@@ -190,15 +199,21 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     }
 
     /// StartEngine payload（与 Android buildStartEnginePayload 完全一致）
-    /// - dialog.bot_name：人设名，默认豆包
-    /// - dialog.extra.model：模型版本（O2.0 → 1.2.1.1，SC2.0 → 2.2.0.0）
+    /// - dialog.bot_name：AI 自称名
+    /// - dialog.system_role：系统人设 prompt
+    /// - dialog.dialog_id：跨次记忆（30 天内自动续聊）
+    /// - dialog.extra.model：模型版本
     /// - asr.extra / tts.audio_config 不可为 null
     private func buildStartEnginePayload() -> String {
+        var dialog: [String: Any] = [
+            "bot_name": botName,
+            "extra": ["model": dialogModel]
+        ]
+        if !systemRole.isEmpty { dialog["system_role"] = systemRole }
+        if !dialogId.isEmpty   { dialog["dialog_id"]   = dialogId }
+
         let payload: [String: Any] = [
-            "dialog": [
-                "bot_name": "豆包",
-                "extra": ["model": dialogModel]
-            ],
+            "dialog": dialog,
             "asr": ["extra": [:]],
             "tts": [
                 "audio_config": [:],
@@ -254,11 +269,24 @@ class VoiceDialogPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 extension VoiceDialogPlugin: SpeechEngineDelegate {
 
     /// 兼容多种字段名，拿到 ASR 文本：
-    /// 1) results: [{text: "..."}, ...]
-    /// 2) result.text / text / content
+    /// 1) utterances: [{text: "..."}, ...]
+    /// 2) results: [{text / voice_text_str: "..."}, ...]
+    /// 3) result.text / text / content
     private func extractAsrText(_ json: [String: Any]) -> String {
+        if let arr = json["utterances"] as? [[String: Any]] {
+            let joined = arr.map { row -> String in
+                if let t = row["text"] as? String, !t.isEmpty { return t }
+                if let t = row["voice_text_str"] as? String, !t.isEmpty { return t }
+                return ""
+            }.joined()
+            if !joined.isEmpty { return joined }
+        }
         if let arr = json["results"] as? [[String: Any]] {
-            let joined = arr.compactMap { $0["text"] as? String }.joined()
+            let joined = arr.map { row -> String in
+                if let t = row["text"] as? String, !t.isEmpty { return t }
+                if let t = row["voice_text_str"] as? String, !t.isEmpty { return t }
+                return ""
+            }.joined()
             if !joined.isEmpty { return joined }
         }
         if let result = json["result"] as? [String: Any],
@@ -268,6 +296,35 @@ extension VoiceDialogPlugin: SpeechEngineDelegate {
         if let text = json["text"] as? String, !text.isEmpty { return text }
         if let content = json["content"] as? String, !content.isEmpty { return content }
         return ""
+    }
+
+    /// 豆包部分版本把流式中间稿放在 ASR_RESPONSE 里并用 `is_interim` 标记（在 results 项或根上）。
+    /// 另有实现用 `definite: false` 表示尚未定稿。
+    private func asrPayloadIsInterim(_ json: [String: Any]) -> Bool {
+        if let b = json["is_interim"] as? Bool, b { return true }
+        if let n = json["is_interim"] as? NSNumber, n.boolValue { return true }
+        if let s = json["is_interim"] as? String {
+            let lower = s.lowercased()
+            if lower == "true" || lower == "1" { return true }
+        }
+        if json["definite"] != nil {
+            if let b = json["definite"] as? Bool, !b { return true }
+            if let n = json["definite"] as? NSNumber, !n.boolValue { return true }
+        }
+        guard let arr = json["results"] as? [[String: Any]] else { return false }
+        for row in arr {
+            if let b = row["is_interim"] as? Bool, b { return true }
+            if let n = row["is_interim"] as? NSNumber, n.boolValue { return true }
+            if let s = row["is_interim"] as? String {
+                let lower = s.lowercased()
+                if lower == "true" || lower == "1" { return true }
+            }
+            if row["definite"] != nil {
+                if let b = row["definite"] as? Bool, !b { return true }
+                if let n = row["definite"] as? NSNumber, !n.boolValue { return true }
+            }
+        }
+        return false
     }
 
     /// 兼容 LLM 增量的字段名：content / text / delta
@@ -313,7 +370,11 @@ extension VoiceDialogPlugin: SpeechEngineDelegate {
 
         case SEEventASRResponse:
             let text = extractAsrText(json)
-            if !text.isEmpty {
+            if text.isEmpty { break }
+            // 流式识别中间稿：走 userSpeaking；终稿：走 userFinalText（与 Android 一致）
+            if asrPayloadIsInterim(json) {
+                pushEvent(["type": "userSpeaking", "text": text])
+            } else {
                 pushEvent(["type": "userFinalText", "text": text])
             }
 

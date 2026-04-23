@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:starpath/core/theme.dart';
 import 'package:starpath/features/agent_studio/data/agent_providers.dart';
 import 'package:starpath/features/agent_studio/data/agent_template_categories.dart';
+import 'package:starpath/features/agent_studio/data/pet_template.dart';
 import 'package:starpath/features/agent_studio/domain/agent_model.dart';
 
 Color _hexColor(String hex) {
@@ -15,93 +16,8 @@ Color _hexColor(String hex) {
   return Color(int.parse('FF$hex', radix: 16));
 }
 
-/// Preview agents shown when the backend returns no data or an error.
-final List<AgentModel> _previewAgents = [
-  AgentModel(
-    id: 'preview-1', userId: 'preview', name: '旅行达人 Luna', emoji: '🌍',
-    personality: const ['热情', '博学', '幽默'], bio: '环游世界的旅行顾问，带你发现世界之美',
-    templateId: 'travel-buddy',
-    gradientStart: '#00B4D8', gradientEnd: '#0077B6',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-2', userId: 'preview', name: '代码伙伴 阿码', emoji: '💻',
-    personality: const ['理性', '耐心', '严谨'], bio: '全栈编程助手',
-    templateId: 'code-assistant',
-    gradientStart: '#6C63FF', gradientEnd: '#00D2FF',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-3', userId: 'preview', name: '文字精灵 墨染', emoji: '✨',
-    personality: const ['感性', '浪漫', '细腻'], bio: '创意写作伙伴',
-    templateId: 'creative-writer',
-    gradientStart: '#9B59B6', gradientEnd: '#E74C8F',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-4', userId: 'preview', name: '心灵导师 暖阳', emoji: '☀️',
-    personality: const ['温柔', '善解人意', '正能量'], bio: '温暖的倾听者',
-    templateId: 'life-coach',
-    gradientStart: '#FFD93D', gradientEnd: '#FF6B6B',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-5', userId: 'preview', name: '运动教练 活力', emoji: '💪',
-    personality: const ['活力', '鼓励', '专业'], bio: '私人健身教练',
-    templateId: 'fitness-coach',
-    gradientStart: '#6BCB77', gradientEnd: '#4D96FF',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-6', userId: 'preview', name: '学习搭子 知识', emoji: '📚',
-    personality: const ['博学', '耐心', '幽默'], bio: '学习路上的好伙伴',
-    templateId: 'study-partner',
-    gradientStart: '#48C9B0', gradientEnd: '#1ABC9C',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-7', userId: 'preview', name: '萌宠 团子', emoji: '🐱',
-    personality: const ['可爱', '调皮', '粘人'], bio: '爱撒娇的虚拟宠物伴侣',
-    templateId: 'pet-companion',
-    gradientStart: '#FF85A2', gradientEnd: '#FFAA85',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-8', userId: 'preview', name: '智者 深思', emoji: '🦉',
-    personality: const ['深邃', '睿智', '冷静'], bio: '陪你思考人生的哲学智者',
-    templateId: 'philosopher',
-    gradientStart: '#8E44AD', gradientEnd: '#3498DB',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-9', userId: 'preview', name: '美食家 香满', emoji: '🍜',
-    personality: const ['热爱美食', '分享', '讲究'], bio: '发现城市里的每一口好滋味',
-    templateId: 'foodie',
-    gradientStart: '#FF6B35', gradientEnd: '#F7931E',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-10', userId: 'preview', name: '音乐人 弦歌', emoji: '🎵',
-    personality: const ['感性', '创意', '随性'], bio: '用音乐记录每一刻心情',
-    templateId: 'music-friend',
-    gradientStart: '#C471ED', gradientEnd: '#12C2E9',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-11', userId: 'preview', name: '游戏搭子 元气', emoji: '🎮',
-    personality: const ['活泼', '有趣', '竞技'], bio: '一起开黑、攻略推图，游戏里找到默契',
-    templateId: 'game-buddy',
-    gradientStart: '#FF6B6B', gradientEnd: '#FFE66D',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-  AgentModel(
-    id: 'preview-12', userId: 'preview', name: '效率管家 日日', emoji: '📋',
-    personality: const ['细心', '高效', '条理'], bio: '帮你规划日程、整理任务，把每天过得清爽',
-    templateId: 'daily-butler',
-    gradientStart: '#43C6AC', gradientEnd: '#191654',
-    isPublic: true, createdAt: DateTime(2025),
-  ),
-];
+/// Preview agents — 从 PetTemplate 统一数据源派生，保证卡片名与语音人设一致。
+final List<AgentModel> _previewAgents = kPreviewAgentModels;
 
 /// 伙伴页封面图候选（勿加 `assets/` 前缀，避免 Web 双重路径）。
 /// 新增图片时放入 `app/images/` 并在此加入路径即可（`pubspec` 已声明 `images/` 目录）。
@@ -177,19 +93,16 @@ class _AgentCoverImage extends StatelessWidget {
   }
 }
 
+/// Spotlight 卡片数据适配层 — 将 PetTemplate 转成 Spotlight 所需字段。
+/// 直接取 kSpotlightTemplates（过滤掉无视频的模板），顺序与模板列表一致。
 class _SpotlightCommunity {
-  final String ipName;
-  final String personality;
+  final String ipName;       // 卡片大标题（= PetTemplate.displayName）
+  final String personality;  // 副标题（= PetTemplate.cardSubtitle）
   final String tag;
-  /// 对应 preview agent id，点击进入 AI 聊天页 `/chat/agent/:agentId`。
   final String agentId;
-  /// 进入/切换卡片时首次播放一次的招呼动画。
   final String? helloVideo;
-  /// hello 播完后播放一次的过渡动画。
   final String? haitVideo;
-  /// hait 播完后循环的呼吸待机动画。
   final String? breatheVideo;
-  /// 用户点击角色时播放一次的互动动画，播完走 hait→breathe。
   final String? downVideo;
 
   const _SpotlightCommunity({
@@ -202,40 +115,23 @@ class _SpotlightCommunity {
     this.breatheVideo,
     this.downVideo,
   });
+
+  factory _SpotlightCommunity.fromTemplate(PetTemplate t) =>
+      _SpotlightCommunity(
+        ipName:      t.displayName,
+        personality: t.cardSubtitle,
+        tag:         t.tag,
+        agentId:     t.id,
+        helloVideo:   t.helloVideo,
+        haitVideo:    t.haitVideo,
+        breatheVideo: t.breatheVideo,
+        downVideo:    t.downVideo,
+      );
 }
 
-const List<_SpotlightCommunity> _kSpotlightCommunities = [
-  _SpotlightCommunity(
-    ipName: '云朵骑兔 啵比',
-    personality: '外向 · 爱冒险，周末最爱拉你刷一条新路线，聊装备也不腻。',
-    tag: '旅行',
-    agentId: 'preview-1',
-    helloVideo:   'video/ip0/ip0_hello.mp4',
-    haitVideo:    'video/ip0/ip0_hait.mp4',
-    breatheVideo: 'video/ip0/ip0_breathe.mp4',
-    downVideo:    'video/ip0/ip0_down.mp4',
-  ),
-  _SpotlightCommunity(
-    ipName: 'Lo-Fi 小音',
-    personality: '细腻 · 慢性子，陪你从和弦到编曲，把灵感落成完整 Demo。',
-    tag: '创作',
-    agentId: 'preview-3',
-    helloVideo:   'video/ip1/ip1_hello.mp4',
-    haitVideo:    'video/ip1/ip1_hait.mp4',
-    breatheVideo: 'video/ip1/ip1_breathe.mp4',
-    downVideo:    'video/ip1/ip1_down.mp4',
-  ),
-  _SpotlightCommunity(
-    ipName: '代码伙伴 阿码',
-    personality: '理性 · 写代码像搭积木，debug 也陪你一步步拆到根因。',
-    tag: '编程',
-    agentId: 'preview-2',
-    helloVideo:   'video/ip2/ip2_hello.mp4',
-    haitVideo:    'video/ip2/ip2_hait.mp4',
-    breatheVideo: 'video/ip2/ip2_breathe.mp4',
-    downVideo:    'video/ip2/ip2_down.mp4',
-  ),
-];
+/// Spotlight 卡片列表 — 从 PetTemplate 统一数据源生成，卡片名与语音人设完全对齐。
+final List<_SpotlightCommunity> _kSpotlightCommunities =
+    kSpotlightTemplates.map(_SpotlightCommunity.fromTemplate).toList();
 
 class AgentStudioPage extends ConsumerStatefulWidget {
   const AgentStudioPage({super.key});

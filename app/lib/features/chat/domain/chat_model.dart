@@ -47,6 +47,9 @@ class AgentBrief {
   final String emoji;
   final String gradientStart;
   final String gradientEnd;
+  /// 创建时选用的模板 slug（如 'travel-buddy'）；用于匹配预设人设。
+  /// 用户自建且未选模板时为 null。
+  final String? templateId;
 
   const AgentBrief({
     required this.id,
@@ -54,6 +57,7 @@ class AgentBrief {
     required this.emoji,
     required this.gradientStart,
     required this.gradientEnd,
+    this.templateId,
   });
 
   factory AgentBrief.fromJson(Map<String, dynamic> json) {
@@ -63,6 +67,7 @@ class AgentBrief {
       emoji: json['emoji'] as String? ?? '🤖',
       gradientStart: json['gradientStart'] as String? ?? '#6C63FF',
       gradientEnd: json['gradientEnd'] as String? ?? '#00D2FF',
+      templateId: json['templateId'] as String?,
     );
   }
 }

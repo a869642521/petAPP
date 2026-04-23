@@ -19,6 +19,7 @@ import 'package:starpath/core/constants.dart';
 import 'package:starpath/core/theme.dart';
 import 'package:starpath/features/agent_studio/data/agent_providers.dart';
 import 'package:starpath/features/auth/data/auth_provider.dart';
+import 'package:starpath/features/chat/data/agent_persona.dart';
 import 'package:starpath/features/chat/data/chat_providers.dart';
 import 'package:starpath/features/chat/data/main_partner_provider.dart';
 import 'package:starpath/features/chat/domain/chat_model.dart';
@@ -704,18 +705,22 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
       }
       return;
     }
+    final persona = _resolvePersona();
     debugPrint(
-      '[VolcVoice] 启动 dialogModel=$_volcDialogModel speaker=$_volcTtsSpeaker',
+      '[VolcVoice] 启动 bot=${persona.botName} model=$_volcDialogModel speaker=$_volcTtsSpeaker roleLen=${persona.systemRole.length}',
     );
     await _voiceBridge.prepareEnvironment();
     _voiceBridgeSub = _voiceBridge.events.listen(_onVolcEvent);
-    final ok = await _voiceBridge.startDialog(const VoiceDialogConfig(
+    final ok = await _voiceBridge.startDialog(VoiceDialogConfig(
       appId:       _volcAppId,
       appKey:      _volcAppKey,
       appToken:    _volcAppToken,
       dialogModel: _volcDialogModel,
       ttsSpeaker:  _volcTtsSpeaker,
       enableAec:   _volcEnableAec,
+      botName:     persona.botName,
+      systemRole:  persona.systemRole,
+      dialogId:    persona.dialogId ?? '',
     ));
     if (!ok && mounted) {
       debugPrint('[VolcVoice] startDialog failed'
@@ -1552,6 +1557,7 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
   Future<void> _restartVolcDialogOnly() async {
     if (!_useVolcSdk || _disposed || !mounted) return;
     if (_volcAppId.isEmpty || _volcAppToken.isEmpty) return;
+    final persona = _resolvePersona();
     final ok = await _voiceBridge.startDialog(VoiceDialogConfig(
       appId: _volcAppId,
       appKey: _volcAppKey,
@@ -1559,10 +1565,27 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
       dialogModel: _volcDialogModel,
       ttsSpeaker: _volcTtsSpeaker,
       enableAec: _volcEnableAec,
+      botName: persona.botName,
+      systemRole: persona.systemRole,
+      dialogId: persona.dialogId ?? '',
     ));
     if (!ok && mounted) {
       debugPrint('[VolcVoice] _restartVolcDialogOnly: startDialog failed');
     }
+  }
+
+  /// 根据当前会话的 agent 信息，解析出豆包需要的 `bot_name` + `system_role` + `dialog_id`。
+  ///
+  /// 优先级：
+  ///   1. preview-* agentId → 直接命中预设
+  ///   2. 真实 agent 的 templateId slug → 用对应预设人设，bot_name 保留用户自定义名
+  ///   3. 完全自建 → 兜底
+  AgentPersona _resolvePersona() {
+    final brief = _conversation?.agent;
+    final id         = brief?.id.isNotEmpty == true ? brief!.id : (widget.agentId ?? '');
+    final name       = brief?.name.isNotEmpty == true ? brief!.name : (widget.agentName ?? '');
+    final templateId = brief?.templateId;
+    return resolveAgentPersona(agentId: id, agentName: name, templateId: templateId);
   }
 
   /// 内联文字模式打开后稍等 saveTurn 落库再拉 REST，避免列表缺最后一轮语音
@@ -2071,9 +2094,9 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
     if (_useVolcSdk) {
       // 豆包端到端语音 SDK 模式
       if (_volcConnected == null) {
-        hint = '豆包语音连接中...';
+        hint = '豆包语音连接中…\n连接成功后，你说的话会实时显示在这里';
       } else if (_volcConnected == true) {
-        hint = _sdkAiSpeaking ? 'AI 正在说话...' : '请直接说话，AI 正在聆听';
+        hint = _sdkAiSpeaking ? 'AI 正在说话...' : '请直接说话，你说的内容会显示在这里';
       } else {
         // 连接失败
         if (_volcLastError != null && _volcLastError!.isNotEmpty) {
@@ -2160,21 +2183,24 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
           ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            child: showListenCard
-                ? _VoiceListenHintCard(hint: hint)
-                : Text(
-                    _voiceTranscript.isEmpty ? hint : _voiceTranscript,
-                    style: TextStyle(
-                      color: _voiceTranscript.isEmpty
-                          ? (listening
+            child: _voiceTranscript.trim().isNotEmpty
+                ? _VoiceListenHintCard(
+                    hint: hint,
+                    liveUserText: _voiceTranscript,
+                  )
+                : showListenCard
+                    ? _VoiceListenHintCard(hint: hint)
+                    : Text(
+                        hint,
+                        style: TextStyle(
+                          color: listening
                               ? gradStart.withValues(alpha: 0.88)
-                              : StarpathColors.textTertiary)
-                          : StarpathColors.onSurface,
-                      fontSize: 15,
-                      height: 1.45,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
+                              : StarpathColors.textTertiary,
+                          fontSize: 15,
+                          height: 1.45,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
           ),
           const SizedBox(height: 6),
           Row(
@@ -2751,12 +2777,19 @@ class _VoiceWaveBarsState extends State<_VoiceWaveBars>
 
 class _VoiceListenHintCard extends StatelessWidget {
   final String hint;
+  /// 语音识别中间结果（Volc `userSpeaking` / 系统 STT partial），有则优先展示
+  final String? liveUserText;
 
-  const _VoiceListenHintCard({required this.hint});
+  const _VoiceListenHintCard({
+    required this.hint,
+    this.liveUserText,
+  });
 
   @override
   Widget build(BuildContext context) {
     const hintColor = StarpathColors.secondary;
+    final live = liveUserText?.trim() ?? '';
+    final hasLive = live.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
       child: SizedBox(
@@ -2766,16 +2799,41 @@ class _VoiceListenHintCard extends StatelessWidget {
           children: [
             const _VoiceWaveBars(color: hintColor),
             const SizedBox(height: 14),
-            Text(
-              hint,
-              style: const TextStyle(
-                fontSize: 15,
-                height: 1.45,
-                color: hintColor,
-                fontWeight: FontWeight.w500,
+            if (hasLive) ...[
+              Text(
+                live,
+                style: const TextStyle(
+                  fontSize: 16,
+                  height: 1.45,
+                  color: StarpathColors.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 8,
+                overflow: TextOverflow.ellipsis,
               ),
-              textAlign: TextAlign.center,
-            ),
+              const SizedBox(height: 8),
+              Text(
+                '语音识别中…',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.3,
+                  color: StarpathColors.textTertiary,
+                  fontWeight: FontWeight.w500,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ] else
+              Text(
+                hint,
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 1.45,
+                  color: hintColor,
+                  fontWeight: FontWeight.w500,
+                ),
+                textAlign: TextAlign.center,
+              ),
           ],
         ),
       ),

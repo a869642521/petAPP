@@ -37,4 +37,5 @@ server/services/ai-service/venv/
 server/.env.prod
 app/.env.tunnel
 app/.env.volc
+app/dart-env.json
 app/*.zip

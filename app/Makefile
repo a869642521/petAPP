@@ -2,9 +2,9 @@
 ROOT := $(shell cd .. && pwd)
 MAKEFLAGS += --no-print-directory
 
-TARGETS := help dev dev-emu dev-macos backend \
+TARGETS := help dev dev-emu dev-macos dev-web backend \
            android android-emu android-phone \
-           ios ios-device simulator macos phone-setup \
+           ios ios-device simulator macos web phone-setup \
            stop logs logs-nest logs-ai \
            db-reset db-seed clean flutter-get check
 
